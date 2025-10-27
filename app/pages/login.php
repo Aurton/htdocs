@@ -1,39 +1,50 @@
 <?php
-require_once __DIR__ . '/../../includes/auth.php';
+// /app/pages/login.php
+require_once __DIR__ . '/../lib/auth.php';
 
-// если пришёл logout
-if (isset($_GET['logout'])) { auth_logout(); }
-
-// если уже вошёл — на главную
-if (auth_user()) { header('Location: index.php?page=home'); exit; }
-
-// обработка формы
-$err = '';
+$error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $username = isset($_POST['username']) ? trim($_POST['username']) : '';
-    $password = isset($_POST['password']) ? (string)$_POST['password'] : '';
-    if ($username === '' || $password === '') {
-        $err = 'Введите логин и пароль';
-    } else if (auth_login($username, $password)) {
-        header('Location: index.php?page=home');
-        exit;
-    } else {
-        $err = 'Неверный логин или пароль';
+  $u = trim($_POST['username'] ?? '');
+  $p = $_POST['password'] ?? '';
+  if ($u === '' || $p === '') {
+    $error = 'Укажите логин и пароль';
+  } else {
+    $st = $PDO->prepare('SELECT * FROM users WHERE username = :u LIMIT 1');
+    $st->execute([':u' => $u]);
+    $row = $st->fetch();
+    if ($row && password_verify($p, $row['pass_hash']) && $row['active']) {
+      // сессия
+      $_SESSION['uid']       = (int)$row['id'];
+      $_SESSION['username']  = $row['username'];
+      $_SESSION['full_name'] = $row['full_name'];
+      $_SESSION['role']      = $row['role'];
+
+      // обновим last_login / last_ip
+      $PDO->prepare('UPDATE users SET last_login = NOW(), last_ip = :ip WHERE id = :id')
+          ->execute([':ip' => ($_SERVER['REMOTE_ADDR'] ?? ''), ':id' => $row['id']]);
+
+      audit($PDO, 'login', 'login', 'Успешный вход');
+
+      header('Location: ?page=tasks'); // куда ведём по умолчанию
+      exit;
     }
+    $error = 'Неверные логин или пароль, либо пользователь не активен';
+  }
 }
 ?>
-<div class="container" style="max-width:420px;margin-top:40px;">
-    <h1>Вход</h1>
-    <?php if ($err): ?><div style="color:#b91c1c;margin:8px 0;"><?php echo htmlspecialchars($err, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
-    <form method="post" action="index.php?page=login">
-        <div style="margin-bottom:10px;">
-            <label>Логин</label><br>
-            <input type="text" name="username" style="width:100%;padding:8px;border:1px solid #cfd6e4;border-radius:6px;">
-        </div>
-        <div style="margin-bottom:10px;">
-            <label>Пароль</label><br>
-            <input type="password" name="password" style="width:100%;padding:8px;border:1px solid #cfd6e4;border-radius:6px;">
-        </div>
-        <button type="submit" class="btn btn-primary">Войти</button>
-    </form>
+<div class="auth-wrap">
+  <form method="post" class="card card--auth">
+    <h2>Вход</h2>
+    <?php if ($error): ?><div class="alert alert-danger"><?=htmlspecialchars($error)?></div><?php endif; ?>
+    <label>Логин</label>
+    <input class="input" type="text" name="username" autofocus>
+    <label>Пароль</label>
+    <input class="input" type="password" name="password">
+    <button class="btn btn-primary" type="submit">Войти</button>
+  </form>
 </div>
+<style>
+.auth-wrap{display:flex;justify-content:center;align-items:center;min-height:65vh}
+.card--auth{width:360px;padding:20px}
+.card--auth .input{width:100%;margin:6px 0 14px}
+</style>

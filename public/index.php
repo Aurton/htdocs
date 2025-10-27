@@ -1,45 +1,54 @@
 <?php
-// Входная точка. Мини-роутер без .htaccess. Совместим с Edge 44.
-
-// Конфиг приложения
-require_once __DIR__ . '/../config/app.php';
+if (session_status() === PHP_SESSION_NONE) session_start();
 require_once __DIR__ . '/../includes/auth.php';
 
-// Таймзона и локаль
-if (!empty($config['timezone'])) {
-    date_default_timezone_set($config['timezone']);
+// Определяем страницу
+$page = $_GET['page'] ?? 'tasks';
+
+// Что разрешено без входа
+$public = ['login'];
+
+// Защита
+if (!in_array($page, $public, true)) {
+  require_login(); // редиректит на ?page=login если не вошёл
 }
 
-$pages = array(
-    'home'      => 'Главная',
-    'personnel' => 'Персонал',
-    'phonebook' => 'Телефонный справочник',
-    'equipment' => 'Оборудование',
-    'tasks'     => 'Задачи',
-    'files'     => 'Файлы',
-    'admin'     => 'Админ',
-    'login'     => 'Вход' // служебная
-);
+// Шапка/меню (можешь стилем оформить по-своему)
+$u = current_user();
+?>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Внутренняя ИС</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <nav>
+    <a href="?page=tasks">Задачи</a>
+    <a href="?page=phonebook">Телефонный справочник</a>
+    <?php if (is_admin()): ?><a href="?page=admin">Админ</a><?php endif; ?>
+  </nav>
+  <div class="userbox">
+    <?= htmlspecialchars($u['full_name'] ?? '') ?>
+    <?php if (is_logged_in()): ?>
+      <a class="btn" href="?page=logout" style="margin-left:8px">Выйти</a>
+    <?php endif; ?>
+  </div>
+</header>
 
-// Определение текущей страницы (только латиница, защита от мусора)
-$page = isset($_GET['page']) ? preg_replace('/[^a-z]/','', strtolower($_GET['page'])) : 'home';
-if (!isset($pages[$page])) $page = 'home';
-
-// Защита: только login доступен без авторизации
-if ($page !== 'login') auth_require();
-
-// Передаём переменные в header/footer через область видимости
-$pageTitle = $pages[$page];
-$__pageKey = $page; $__pagesMap = $pages; $__pageTitle = $pageTitle; $__appTitle = isset($config['app_title']) ? $config['app_title'] : 'Внутренняя ИС';
-
-include __DIR__ . '/../includes/header.php';
-
-// Контент страницы
-$viewFile = __DIR__ . '/../app/pages/' . $page . '.php';
-if (file_exists($viewFile)) {
-    include $viewFile;
+<main class="page">
+<?php
+// Подключаем страницу
+$file = __DIR__ . '/../app/pages/' . basename($page) . '.php';
+if (is_file($file)) {
+  include $file;
 } else {
-    echo '<div class="container"><h1>Страница не найдена</h1></div>';
+  http_response_code(404);
+  echo '<div class="container"><h2>Страница не найдена</h2></div>';
 }
-
-include __DIR__ . '/../includes/footer.php';
+?>
+</main>
+</body>
+</html>
