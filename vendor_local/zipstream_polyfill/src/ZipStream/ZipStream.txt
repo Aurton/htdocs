@@ -1,0 +1,82 @@
+<?php
+namespace ZipStream;
+
+use ZipStream\Option\Archive as ArchiveOptions;
+
+/**
+ * Мини-полифилл ZipStream для PhpSpreadsheet 5.x
+ * Внутри использует ZipArchive и пишет в temp-файл,
+ * а при finish() копирует в заданный output stream.
+ */
+class ZipStream
+{
+    /** @var string */
+    private $tmpPath;
+    /** @var \ZipArchive */
+    private $zip;
+    /** @var resource|null */
+    private $outStream;
+
+    /**
+     * @param string|null $name  (игнорируем)
+     * @param ArchiveOptions|null $options  (важен только outputStream)
+     */
+    public function __construct($name = null, $options = null)
+    {
+        $this->outStream = ($options instanceof ArchiveOptions) ? $options->getOutputStream() : null;
+
+        $this->tmpPath = tempnam(sys_get_temp_dir(), 'zsp_');
+        $this->zip = new \ZipArchive();
+        // создаём новый архив на temp-файле
+        $ok = $this->zip->open($this->tmpPath, \ZipArchive::OVERWRITE);
+        if ($ok !== true) {
+            throw new \RuntimeException('Не удалось создать временный ZIP: ' . $this->tmpPath);
+        }
+    }
+
+    /**
+     * Совместимость с настоящей либой
+     * @param string $path Записываемый путь внутри архива
+     * @param resource $stream Источник данных
+     * @param array $options (игнорируем)
+     */
+    public function addFileFromStream($path, $stream, $options = [])
+    {
+        $data = stream_get_contents($stream);
+        if ($data === false) $data = '';
+        $this->zip->addFromString($path, $data);
+    }
+
+    /**
+     * Иногда PhpSpreadsheet может звать addFile (не из потока)
+     */
+    public function addFile($path, $data, $options = [])
+    {
+        $this->zip->addFromString($path, (string)$data);
+    }
+
+    /**
+     * Завершаем архив и выводим данные
+     */
+    public function finish()
+    {
+        $this->zip->close();
+        $fp = fopen($this->tmpPath, 'rb');
+        if ($fp) {
+            if (is_resource($this->outStream)) {
+                stream_copy_to_stream($fp, $this->outStream);
+            } else {
+                // если поток не передан, пишем в stdout
+                fpassthru($fp);
+            }
+            fclose($fp);
+        }
+        @unlink($this->tmpPath);
+    }
+
+    /** Совместимость: иногда вызывают */
+    public function output()
+    {
+        // всё делаем в finish()
+    }
+}
